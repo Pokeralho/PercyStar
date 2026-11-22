@@ -1,14 +1,10 @@
-# builds the windows and linux binaries from a tag and publishes them as a release of this repository
+# builds the windows and linux binaries of the fork-release branch and publishes them as a release of this repository
 name: release
 
 on:
+  # this environment cannot push tags, so the tag is named in .github/RELEASE_TAG and created by the release itself
   push:
-    tags: ['v*']
-  workflow_dispatch:
-    inputs:
-      tag:
-        description: Existing tag to build and publish
-        required: true
+    branches: [fork-release]
 
 permissions:
   contents: write
@@ -16,12 +12,11 @@ permissions:
 jobs:
   release:
     runs-on: ubuntu-24.04
-    env:
-      TAG: ${{ github.event.inputs.tag || github.ref_name }}
     steps:
       - uses: actions/checkout@v4
-        with:
-          ref: ${{ github.event.inputs.tag || github.ref }}
+
+      - name: Release tag
+        run: echo "TAG=$(tr -d '[:space:]' < .github/RELEASE_TAG)" >> "$GITHUB_ENV"
 
       - name: Toolchain
         run: |
@@ -56,5 +51,5 @@ jobs:
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" dist/* --clobber
           else
-            gh release create "$TAG" dist/* --verify-tag --title "PercyStar $TAG (Pokeralho fork)" --notes-file .github/RELEASE_NOTES.md
+            gh release create "$TAG" dist/* --target "$GITHUB_SHA" --title "PercyStar $TAG (Pokeralho fork)" --notes-file .github/RELEASE_NOTES.md
           fi
