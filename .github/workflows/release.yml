@@ -1,0 +1,60 @@
+# builds the windows and linux binaries from a tag and publishes them as a release of this repository
+name: release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing tag to build and publish
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    env:
+      TAG: ${{ github.event.inputs.tag || github.ref_name }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.inputs.tag || github.ref }}
+
+      - name: Toolchain
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y mingw-w64 zip
+          rustup target add x86_64-pc-windows-gnu
+          # build.rs embeds the icon through a tool called windres
+          mkdir -p "$RUNNER_TEMP/shim"
+          ln -sf "$(command -v x86_64-w64-mingw32-windres)" "$RUNNER_TEMP/shim/windres"
+          echo "$RUNNER_TEMP/shim" >> "$GITHUB_PATH"
+
+      - name: Test
+        run: cargo test --locked
+
+      - name: Build
+        run: |
+          cargo build --release --locked --target x86_64-pc-windows-gnu
+          cargo build --release --locked
+
+      - name: Package
+        run: |
+          v="${TAG#v}"
+          mkdir dist
+          zip -j "dist/PercyStar_v${v}_Win64.zip" target/x86_64-pc-windows-gnu/release/PercyStar.exe LICENSE README.md
+          zip -j "dist/PercyStar_v${v}_linux_x86_64.zip" target/release/PercyStar LICENSE README.md
+          (cd dist && sha256sum *.zip > SHA256SUMS.txt && cat SHA256SUMS.txt)
+
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" dist/* --clobber
+          else
+            gh release create "$TAG" dist/* --verify-tag --title "PercyStar $TAG (Pokeralho fork)" --notes-file .github/RELEASE_NOTES.md
+          fi
